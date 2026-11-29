@@ -93,7 +93,7 @@ Several repository classes accept either an ID property name (`string`) or an `A
 ```ts
 import { Attributes } from "mongodb-kit"
 
-const userAttributes: Attributes = {
+const userModel: Attributes = {
   id: {
     key: true,
     type: "string",
@@ -165,18 +165,23 @@ For an attribute such as `username: { field: "user_name" }`, the library uses `u
 `MongoLoader` provides read-only access to one collection:
 
 ```ts
-import { MongoLoader } from "mongodb-kit"
+import { Attributes, MongoLoader } from "mongodb-kit"
+
+const userModel: Attributes = {
+  id: { key: true, type: "string" },
+  username: { field: "user_name", type: "string" }
+}
 
 interface User {
   id: string
   username: string
 }
 
-const users = new MongoLoader<User, string>(db, "users", userAttributes)
+const users = new MongoLoader<User, string>(db, "users", userModel)
 
-const user = await users.load("user-123")
+const user = await users.load("user-001")
 const allUsers = await users.all()
-const exists = await users.exist("user-123")
+const exists = await users.exist("user-001")
 ```
 
 Methods:
@@ -195,15 +200,21 @@ The module also exports `useGet` and its alias `useLoad`. Each creates a `MongoL
 `CRUDRepository` extends `MongoLoader` with write methods:
 
 ```ts
-import { CRUDRepository } from "mongodb-kit"
+import { Attributes, CRUDRepository } from "mongodb-kit"
 
-const users = new CRUDRepository<User, string>(db, "users", userAttributes)
+const userModel: Attributes = {
+  id: { key: true, type: "string" },
+  username: { field: "user_name", type: "string" },
+  email: { type: "string", q: true }
+}
 
-await users.create({ id: "user-123", username: "Ada" })
-await users.update({ id: "user-123", username: "Ada Lovelace" })
-await users.patch({ id: "user-123", username: "Ada" })
-await users.save({ id: "user-123", username: "Ada" })
-await users.delete("user-123")
+const users = new CRUDRepository<User, string>(db, "users", userModel)
+
+await users.create({ id: "user-001", username: "John", email: "john@example.com" })
+await users.update({ id: "user-001", username: "John Smith", email: "john@example.com" })
+await users.patch({ id: "user-001", username: "John" })
+await users.save({ id: "user-001", username: "John", email: "john@example.com" })
+await users.delete("user-001")
 ```
 
 | Method | Behavior |
@@ -238,23 +249,30 @@ The package provides two generic search classes and a model-based service.
 `Repository` extends `CRUDRepository` and adds metadata-aware search. It accepts an optional custom query builder, BSON conversion functions, sort property name, query property name, exclusion property name, and custom sort builder.
 
 ```ts
-import { Repository } from "mongodb-kit"
+import { Attributes, Repository } from "mongodb-kit"
 
-interface UserSearch {
+const userModel: Attributes = {
+  id: { key: true, type: "string" },
+  username: { field: "user_name", type: "string" },
+  email: { type: "string", q: true },
+  createdAt: { field: "created_at", type: "datetime", operator: ">=" },
+}
+
+interface UserFilter {
   username?: string
   q?: string
   excluding?: string | string[]
   sort?: string
 }
 
-const users = new Repository<User, string, UserSearch>(
+const users = new Repository<User, string, UserFilter>(
   db,
   "users",
-  userAttributes,
+  userModel,
 )
 
 const result = await users.search(
-  { username: "Ada", sort: "-createdAt" },
+  { username: "John", sort: "-createdAt" },
   20,
   1,
 )
@@ -288,15 +306,15 @@ const userModel: Model = {
   name: "users",
   collection: "users",
   sort: "sort",
-  attributes: userAttributes,
+  attributes: userModel,
 }
 
-const users = new MongoLowCodeService<User, string, UserSearch>(db, userModel)
+const users = new MongoLowCodeService<User, string, UserFilter>(db, userModel)
 
 const result = await users.search(
-  { username: "Ada", sort: "-createdAt" } as UserSearch,
+  { username: "John", sort: "-createdAt" } as UserFilter,
   20,
-  0,
+  1,
 )
 ```
 
@@ -380,7 +398,7 @@ Each exposes `write(list): Promise<number>`. An optional mapping function is app
 import { FieldLoader } from "mongodb-kit"
 
 const usernames = new FieldLoader(db, "users", "username")
-const values = await usernames.values(["Ada", "Grace"])
+const values = await usernames.values(["John", "Grace"])
 ```
 
 The underlying `valueOf` helper queries the configured field with `$in`, projects that field, and sorts it ascending unless `noSort` is set when calling `valueOf` directly. It does not use a separate document-ID field, and it does not apply MongoDB `distinct`; repeated field values can therefore appear when multiple documents match.
@@ -395,7 +413,7 @@ import { AuditLogWriter } from "mongodb-kit"
 const audit = new AuditLogWriter(db, "audit_logs", () => crypto.randomUUID())
 
 await audit.write(
-  "user-123",
+  "user-001",
   "127.0.0.1",
   "users",
   "update",
@@ -617,7 +635,7 @@ const repository = new Repository<User>(
 
 ```typescript
 await repository.create({
-    id: "u01",
+    id: "user-001",
     name: "John",
     email: "john@example.com",
     age: 30
@@ -629,7 +647,7 @@ await repository.create({
 ### Find by id
 
 ```typescript
-const user = await repository.load("u01");
+const user = await repository.load("user-001");
 ```
 
 ---
@@ -638,7 +656,7 @@ const user = await repository.load("u01");
 
 ```typescript
 await repository.update({
-    id: "u01",
+    id: "user-001",
     name: "John Smith",
     email: "john@example.com",
     age: 31
@@ -650,7 +668,7 @@ await repository.update({
 ### Delete
 
 ```typescript
-await repository.delete("u01");
+await repository.delete("user-001");
 ```
 
 ---
@@ -663,19 +681,19 @@ Define a search model.
 export interface UserFilter {
     name?: string;
     age?: number;
-    page?: number;
-    size?: number;
 }
 ```
 
 Search
 
 ```typescript
-const result = await repository.search({
-    name: "John",
-    page: 1,
-    size: 20
-});
+const result = await repository.search(
+    {
+        name: "John"
+    },
+    20,
+    1
+);
 ```
 
 ---
@@ -721,10 +739,11 @@ function buildUserQuery(filter: UserFilter) {
 The library supports server-side pagination.
 
 ```typescript
-const users = await repository.search({
-    page: 2,
-    size: 50
-});
+const users = await repository.search(
+    { },
+    20,
+    1
+);
 ```
 
 ---
@@ -1017,7 +1036,7 @@ const repository = new Repository<User>(
 
 ```typescript
 await repository.insert({
-    id: "u01",
+    id: "user-001",
     name: "John",
     email: "john@example.com",
     age: 30
@@ -1029,7 +1048,7 @@ await repository.insert({
 ### Find by id
 
 ```typescript
-const user = await repository.load("u01");
+const user = await repository.load("user-001");
 ```
 
 ---
@@ -1038,7 +1057,7 @@ const user = await repository.load("u01");
 
 ```typescript
 await repository.update({
-    id: "u01",
+    id: "user-001",
     name: "John Smith",
     email: "john@example.com",
     age: 31
@@ -1050,7 +1069,7 @@ await repository.update({
 ### Delete
 
 ```typescript
-await repository.delete("u01");
+await repository.delete("user-001");
 ```
 
 ---
@@ -1063,19 +1082,17 @@ Define a search model.
 export interface UserFilter {
     name?: string;
     age?: number;
-    page?: number;
-    size?: number;
 }
 ```
 
 Search
 
 ```typescript
-const result = await repository.search({
-    name: "John",
-    page: 1,
-    size: 20
-});
+const result = await repository.search(
+    { name: "John" },
+    20,
+    1
+);
 ```
 
 ---
@@ -1121,10 +1138,11 @@ function buildUserQuery(filter: UserFilter) {
 The library supports server-side pagination.
 
 ```typescript
-const users = await repository.search({
-    page: 2,
-    size: 50
-});
+const users = await repository.search(
+    { },
+    20,
+    1
+);
 ```
 
 ---
